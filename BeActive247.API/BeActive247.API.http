@@ -1,0 +1,4 @@
+@BeActive247_API_HostAddress = http://localhost:5000
+
+GET {{BeActive247_API_HostAddress}}/health
+Accept: application/json
