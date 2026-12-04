@@ -1,6 +1,12 @@
-
 import { useEffect, useState } from "react";
-import { RefreshCw, MapPin, Calendar, Car } from "lucide-react";
+import {
+  RefreshCw,
+  MapPin,
+  Calendar,
+  Car,
+  Copy,
+  ShieldCheck,
+} from "lucide-react";
 import api from "../services/api";
 
 interface Booking {
@@ -13,7 +19,7 @@ interface Booking {
   pickupAddress: string;
   dropAddress: string;
   scheduledAt: string;
-  tripOtp?: string;
+  tripOtp?: string | null;
 }
 
 export default function MyBookings() {
@@ -39,7 +45,7 @@ export default function MyBookings() {
     } catch (err: any) {
       setError(
         err.response?.data?.message ||
-        "Unable to load your bookings."
+          "Unable to load your bookings."
       );
     } finally {
       setLoading(false);
@@ -66,17 +72,37 @@ export default function MyBookings() {
     } catch (err: any) {
       alert(
         err.response?.data?.message ||
-        "Unable to cancel this booking."
+          "Unable to cancel this booking."
       );
     }
   }
 
+  async function copyOtp(otp: string) {
+    try {
+      await navigator.clipboard.writeText(otp);
+      alert("Ride OTP copied!");
+    } catch {
+      alert(`Your Ride OTP is ${otp}`);
+    }
+  }
+
   useEffect(() => {
+  loadBookings();
+
+  const interval = setInterval(() => {
     loadBookings();
-  }, []);
+  }, 5000);
+
+  return () => clearInterval(interval);
+}, []);
 
   const canCancel = (status: string) =>
-    ["Requested", "Searching", "Assigned", "DriverArrived"].includes(status);
+    ["Requested", "Searching", "Assigned", "DriverArrived"].includes(
+      status
+    );
+
+  const normalizeStatus = (status: string) =>
+    String(status).replace(/[^a-z]/gi, "").toLowerCase();
 
   return (
     <main className="bookings-page">
@@ -105,44 +131,121 @@ export default function MyBookings() {
       )}
 
       <div className="booking-list">
-        {bookings.map((booking) => (
-          <article className="booking-item" key={booking.id}>
-            <div className="booking-top">
-              <div>
-                <h3>{booking.bookingCode}</h3>
-                <span>{booking.type}</span>
+        {bookings.map((booking) => {
+          const status = normalizeStatus(booking.status);
+          const showOtp = Boolean(booking.tripOtp) &&
+            !["completed", "cancelledbycustomer", "cancelledbydriver"].includes(status);
+
+          return (
+            <article className="booking-item" key={booking.id}>
+              <div className="booking-top">
+                <div>
+                  <h3>{booking.bookingCode}</h3>
+                  <span>{booking.type}</span>
+                </div>
+
+                <span className="status">{booking.status}</span>
               </div>
-              <span className="status">
-                {booking.status}
-              </span>
-            </div>
 
-            <div className="booking-route">
-              <p><MapPin size={17} /> {booking.pickupAddress}</p>
-              <p><MapPin size={17} /> {booking.dropAddress}</p>
-            </div>
+              <div className="booking-route">
+                <p>
+                  <MapPin size={17} /> {booking.pickupAddress}
+                </p>
+                <p>
+                  <MapPin size={17} /> {booking.dropAddress}
+                </p>
+              </div>
 
-            <p className="booking-date">
-              <Calendar size={17} />
-              {new Date(booking.scheduledAt).toLocaleString()}
-            </p>
+              <p className="booking-date">
+                <Calendar size={17} />
+                {new Date(booking.scheduledAt).toLocaleString()}
+              </p>
 
-            <div className="booking-bottom">
-              <strong>
-                ₹{booking.finalFare ?? booking.estimatedFare}
-              </strong>
-
-              {canCancel(booking.status) && (
-                <button
-                  className="cancel-btn"
-                  onClick={() => cancelBooking(booking.id)}
+              {showOtp && (
+                <div
+                  style={{
+                    margin: "18px 0",
+                    padding: "18px",
+                    borderRadius: "12px",
+                    background: "#eaf8f1",
+                    border: "1px solid #a7dfc1",
+                  }}
                 >
-                  Cancel Booking
-                </button>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      color: "#087747",
+                      fontWeight: 700,
+                    }}
+                  >
+                    <ShieldCheck size={20} />
+                    Your Ride OTP
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      marginTop: "12px",
+                    }}
+                  >
+                    <strong
+                      style={{
+                        fontSize: "30px",
+                        letterSpacing: "8px",
+                        color: "#075c39",
+                      }}
+                    >
+                      {booking.tripOtp}
+                    </strong>
+
+                    <button
+                      type="button"
+                      onClick={() => copyOtp(booking.tripOtp!)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "10px 14px",
+                        border: "none",
+                        borderRadius: "8px",
+                        background: "#087747",
+                        color: "white",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Copy size={16} /> Copy
+                    </button>
+                  </div>
+
+                  <p style={{ marginBottom: 0, color: "#276448" }}>
+                    Share this OTP with your assigned driver only
+                    when you are ready to start your ride.
+                  </p>
+                </div>
               )}
-            </div>
-          </article>
-        ))}
+
+              <div className="booking-bottom">
+                <strong>
+                  ₹{booking.finalFare ?? booking.estimatedFare}
+                </strong>
+
+                {canCancel(booking.status) && (
+                  <button
+                    className="cancel-btn"
+                    onClick={() => cancelBooking(booking.id)}
+                  >
+                    Cancel Booking
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
       </div>
     </main>
   );
