@@ -1,3 +1,4 @@
+
 using System.Text;
 using BeActive247.API.Data;
 using BeActive247.API.Hubs;
@@ -16,15 +17,18 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.ReferenceHandler =
             System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
+
 builder.Services.AddEndpointsApiExplorer();
 
 // Swagger with JWT Bearer Authentication
 builder.Services.AddSwaggerGen(options =>
 {
     options.CustomSchemaIds(type => type.FullName);
+
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "BeActive 24/7 API",
@@ -123,18 +127,24 @@ builder.Services.AddAuthorization(options =>
         policy.RequireRole("Admin"));
 });
 
-// CORS
+// COMMON CORS CONFIGURATION
+// Development: allow any localhost port for website and Flutter Web.
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
         policy
-            .WithOrigins(
-                "http://localhost:5173",
-                "http://localhost:5174",
-                "http://localhost:8081",
-                "http://localhost:8082"
-            )
+            .SetIsOriginAllowed(origin =>
+            {
+                if (Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+                {
+                    return uri.Scheme == Uri.UriSchemeHttp &&
+                           (uri.Host == "localhost" ||
+                            uri.Host == "127.0.0.1");
+                }
+
+                return false;
+            })
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -166,19 +176,25 @@ builder.Services.AddHostedService<DispatchBackgroundService>();
 var app = builder.Build();
 
 // Create/migrate both databases and seed the single admin account
-await DbInitializer.InitializeAsync(app.Services, app.Configuration, app.Logger);
+await DbInitializer.InitializeAsync(
+    app.Services,
+    app.Configuration,
+    app.Logger
+);
 
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
 }
 
-// Swagger (before exception middleware so real errors are visible)
+// Swagger
 app.UseSwagger();
-app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "BeActive 24/7 API v1"));
+app.UseSwaggerUI(c =>
+    c.SwaggerEndpoint("/swagger/v1/swagger.json", "BeActive 24/7 API v1"));
 
 // Middleware
 app.UseMiddleware<ExceptionMiddleware>();
+
 app.UseRouting();
 
 app.UseCors("AllowFrontend");
