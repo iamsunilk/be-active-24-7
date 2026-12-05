@@ -88,14 +88,14 @@ export default function Vehicles() {
   }
 
   return (
-    <main className="vehicles-page">
+    <main className="vehicles-page page-container">
       <section className="booking-form">
         <h1>My Vehicles</h1>
         <p>Register your own vehicle before booking a driver.</p>
 
-        {message && <p role="status">{message}</p>}
+        {message && <p className={`vehicle-message ${message.toLowerCase().includes("success") ? "success" : "error"}`} role="status">{message}</p>}
 
-        <form onSubmit={addVehicle}>
+        <form className="vehicle-form" onSubmit={addVehicle}>
           <label>Vehicle brand</label>
           <input
             value={brand}
@@ -129,7 +129,7 @@ export default function Vehicles() {
             <option value="Automatic">Automatic</option>
           </select>
 
-          <label>
+          <label className="vehicle-default-option">
             <input
               type="checkbox"
               checked={isDefault}
@@ -138,7 +138,7 @@ export default function Vehicles() {
             Set as default vehicle
           </label>
 
-          <button type="submit" disabled={loading}>
+          <button className="vehicle-submit-button" type="submit" disabled={loading}>
             {loading ? "Adding..." : "Add Vehicle"}
           </button>
         </form>
@@ -158,6 +158,7 @@ export default function Vehicles() {
               {vehicle.isDefault && <strong>Default Vehicle</strong>}
 
               <button
+                className="vehicle-delete-button"
                 type="button"
                 onClick={() => deleteVehicle(vehicle.id)}
               >

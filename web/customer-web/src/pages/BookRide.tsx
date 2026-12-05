@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
+import { MapPin } from "lucide-react";
 
 type Vehicle = {
   id: string;
@@ -35,6 +36,71 @@ type BookingResponse = {
   estimatedFare: number;
   tripOtp: string;
 };
+
+
+type GeoResult = { lat: string; lon: string; display_name: string };
+type LocationFieldProps = {
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onSelect: (location: GeoResult) => void;
+};
+
+function LocationField({ label, value, placeholder, onChange, onSelect }: LocationFieldProps) {
+  const [results, setResults] = useState<GeoResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [selectedValue, setSelectedValue] = useState("");
+
+  useEffect(() => {
+    const query = value.trim();
+    if (query.length < 3 || query === selectedValue) { setResults([]); setOpen(false); return; }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        setSearching(true);
+        const response = await api.get<GeoResult[]>("/geo/search", { params: { q: query } });
+        if (active) { setResults(response.data || []); setOpen(true); }
+      } catch {
+        if (active) setResults([]);
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, 450);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [value, selectedValue]);
+
+  return (
+    <div className="location-field">
+      <label>{label}</label>
+      <div className="location-input-wrap">
+        <MapPin size={17} />
+        <input
+          value={value}
+          onChange={(event) => { setSelectedValue(""); onChange(event.target.value); setOpen(false); }}
+          onFocus={() => { if (results.length) setOpen(true); }}
+          placeholder={placeholder}
+          autoComplete="off"
+          required
+        />
+        {searching && <span className="location-searching">Searching</span>}
+      </div>
+      {open && results.length > 0 && (
+        <div className="location-suggestions" role="listbox">
+          {results.map((result, index) => (
+            <button type="button" key={`${result.lat}-${result.lon}-${index}`} onClick={() => { setSelectedValue(result.display_name); onSelect(result); setOpen(false); }}>
+              <MapPin size={15} /><span>{result.display_name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {value.trim().length >= 3 && !searching && open && results.length === 0 && (
+        <div className="location-empty">No matching locations. Try a nearby landmark or area.</div>
+      )}
+    </div>
+  );
+}
 
 export default function BookRide() {
   const navigate = useNavigate();
@@ -285,65 +351,24 @@ export default function BookRide() {
               </>
             )}
 
-            <label>Pickup address</label>
-            <input
+            <LocationField
+              label="Pickup location"
               value={pickupAddress}
-              onChange={(e) => setPickupAddress(e.target.value)}
-              placeholder="Enter pickup address"
-              required
-            />
-
-            <label>Pickup latitude</label>
-            <input
-              type="number"
-              step="any"
-              value={pickupLat}
-              onChange={(e) => setPickupLat(e.target.value)}
-              placeholder="13.0827"
-              required
-            />
-
-            <label>Pickup longitude</label>
-            <input
-              type="number"
-              step="any"
-              value={pickupLng}
-              onChange={(e) => setPickupLng(e.target.value)}
-              placeholder="80.2707"
-              required
+              placeholder="Search area, street or landmark"
+              onChange={(value) => { setPickupAddress(value); setPickupLat(""); setPickupLng(""); }}
+              onSelect={(location) => { setPickupAddress(location.display_name); setPickupLat(location.lat); setPickupLng(location.lon); }}
             />
 
             {type !== "Hourly" && type !== "Daily" && (
-              <>
-                <label>Destination address</label>
-                <input
-                  value={dropAddress}
-                  onChange={(e) => setDropAddress(e.target.value)}
-                  placeholder="Enter destination"
-                  required
-                />
-
-                <label>Destination latitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={dropLat}
-                  onChange={(e) => setDropLat(e.target.value)}
-                  placeholder="13.0604"
-                  required
-                />
-
-                <label>Destination longitude</label>
-                <input
-                  type="number"
-                  step="any"
-                  value={dropLng}
-                  onChange={(e) => setDropLng(e.target.value)}
-                  placeholder="80.2496"
-                  required
-                />
-              </>
+              <LocationField
+                label="Destination"
+                value={dropAddress}
+                placeholder="Search destination area or landmark"
+                onChange={(value) => { setDropAddress(value); setDropLat(""); setDropLng(""); }}
+                onSelect={(location) => { setDropAddress(location.display_name); setDropLat(location.lat); setDropLng(location.lon); }}
+              />
             )}
+            <p className="location-help">Choose a suggested location so we can calculate your fare accurately.</p>
 
             <label>Scheduled date and time</label>
             <input
