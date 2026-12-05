@@ -1,9 +1,11 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../services/api";
 
 export default function Login() {
   const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -11,6 +13,7 @@ export default function Login() {
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+
     setError("");
     setLoading(true);
 
@@ -24,10 +27,18 @@ export default function Login() {
       const token = data.token || data.accessToken;
 
       if (!token) {
-        throw new Error("Login response did not contain an access token.");
+        throw new Error(
+          "Login response did not contain an access token."
+        );
       }
 
+      // Save token using both keys for compatibility.
+      localStorage.setItem("beactive_token", token);
       localStorage.setItem("token", token);
+
+      // Update Navbar immediately.
+      window.dispatchEvent(new Event("authChanged"));
+
       navigate("/");
     } catch (err: any) {
       setError(
@@ -44,11 +55,17 @@ export default function Login() {
     <main className="auth-page">
       <form className="auth-card" onSubmit={handleLogin}>
         <h1>Welcome Back</h1>
+
         <p>Sign in to your BeActive account</p>
 
-        {error && <div className="error">{error}</div>}
+        {error && (
+          <div className="error">
+            {error}
+          </div>
+        )}
 
         <label>Email Address</label>
+
         <input
           type="email"
           value={email}
@@ -58,6 +75,7 @@ export default function Login() {
         />
 
         <label>Password</label>
+
         <input
           type="password"
           value={password}
@@ -67,15 +85,16 @@ export default function Login() {
         />
 
         <button
-  type="submit"
-  className="beactive-primary-btn"
-  disabled={loading}
->
-  {loading ? "Signing in..." : "Login"}
-</button>
+          type="submit"
+          className="beactive-primary-btn"
+          disabled={loading}
+        >
+          {loading ? "Signing in..." : "Login"}
+        </button>
 
         <p>
-          Don't have an account? <Link to="/register">Register</Link>
+          Don't have an account?{" "}
+          <Link to="/register">Register</Link>
         </p>
       </form>
     </main>

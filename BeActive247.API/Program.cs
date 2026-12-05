@@ -131,6 +131,7 @@ builder.Services.AddCors(options =>
         policy
             .WithOrigins(
                 "http://localhost:5173",
+                "http://localhost:5174",
                 "http://localhost:8081",
                 "http://localhost:8082"
             )
@@ -178,14 +179,13 @@ app.UseSwaggerUI(c => c.SwaggerEndpoint("/swagger/v1/swagger.json", "BeActive 24
 
 // Middleware
 app.UseMiddleware<ExceptionMiddleware>();
-app.UseCors("DevClients");
-app.UseStaticFiles();
+app.UseRouting();
 
-// Authentication
+app.UseCors("AllowFrontend");
+
 app.UseAuthentication();
 app.UseAuthorization();
 
-// API Controllers
 app.MapControllers();
 
 // SignalR Hub

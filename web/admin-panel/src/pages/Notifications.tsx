@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from '../api/client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HubConnectionBuilder, LogLevel } from "@microsoft/signalr";
+import { api } from "../api/client";
 import "./Notifications.css";
 
 type NotificationType =
@@ -83,9 +85,8 @@ function makeNotification(
   sourceId: string
 ): NotificationItem {
   return {
-    id: `${type}-${sourceId}-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2, 7)}`,
+    // Deterministic ID prevents duplicate SignalR and polling notifications.
+    id: `${type}-${sourceId}`,
     type,
     title,
     message,
@@ -118,11 +119,17 @@ function saveNotifications(items: NotificationItem[]) {
 }
 
 export default function Notifications() {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    () => loadNotifications()
+  );
+
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [error, setError] = useState("");
+  const [realtimeStatus, setRealtimeStatus] = useState("Connecting...");
+
+  const previousSnapshot = useRef<Snapshot | null>(null);
 
   const unreadCount = useMemo(
     () => notifications.filter((item) => !item.read).length,
@@ -145,10 +152,112 @@ export default function Notifications() {
     return notifications;
   }, [notifications, filter]);
 
-  useEffect(() => {
-    setNotifications(loadNotifications());
-  }, []);
+  // Add notifications without creating duplicates.
+  const addNotifications = useCallback(
+    (incoming: NotificationItem[]) => {
+      if (incoming.length === 0) return;
 
+      setNotifications((current) => {
+        const existingIds = new Set(current.map((item) => item.id));
+
+        const unique = incoming.filter(
+          (item) => !existingIds.has(item.id)
+        );
+
+        if (unique.length === 0) return current;
+
+        const updated = [...unique, ...current].slice(0, MAX_HISTORY);
+
+        saveNotifications(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  // Real-time SignalR connection.
+  useEffect(() => {
+    const token = localStorage.getItem("beactive_token");
+
+    if (!token) {
+      setRealtimeStatus("Admin login required");
+      return;
+    }
+
+    const baseURL = (
+      api.defaults.baseURL || "http://localhost:5000"
+    ).replace(/\/+$/, "");
+
+    const connection = new HubConnectionBuilder()
+      .withUrl(`${baseURL}/hubs/ride`, {
+        accessTokenFactory: () =>
+          localStorage.getItem("beactive_token") || "",
+      })
+      .withAutomaticReconnect()
+      .configureLogging(LogLevel.Information)
+      .build();
+
+    // This event name must match BookingService.cs.
+    connection.on("NewBooking", (booking: any) => {
+      console.log("New booking received through SignalR:", booking);
+
+      const bookingId = String(
+        booking?.bookingId ?? booking?.id ?? ""
+      );
+
+      if (!bookingId) return;
+
+      const bookingCode = booking?.bookingCode
+        ? ` (${booking.bookingCode})`
+        : "";
+
+      const pickup = booking?.pickupAddress
+        ? ` Pickup: ${booking.pickupAddress}.`
+        : "";
+
+      const message = `A new booking${bookingCode} was created.${pickup}`;
+
+      const notification = makeNotification(
+        "booking",
+        "New booking received",
+        message,
+        bookingId
+      );
+
+      addNotifications([notification]);
+    });
+
+    connection.onreconnecting(() => {
+      setRealtimeStatus("Reconnecting...");
+    });
+
+    connection.onreconnected(() => {
+      setRealtimeStatus("Connected");
+      console.log("SignalR reconnected.");
+    });
+
+    connection.onclose(() => {
+      setRealtimeStatus("Disconnected");
+    });
+
+    connection
+      .start()
+      .then(() => {
+        setRealtimeStatus("Connected");
+        console.log("Admin SignalR connected successfully.");
+      })
+      .catch((err) => {
+        setRealtimeStatus("Connection failed");
+        console.error("SignalR connection error:", err);
+      });
+
+    return () => {
+      connection.off("NewBooking");
+      void connection.stop();
+    };
+  }, [addNotifications]);
+
+  // Existing polling for bookings, drivers and support tickets.
   const pollData = useCallback(async () => {
     try {
       const [bookingResponse, driverResponse, ticketResponse] =
@@ -269,35 +378,22 @@ export default function Notifications() {
         }
       });
 
-      // The first successful poll establishes a baseline.
-      // It does not create notifications for old records.
+      // First successful poll establishes the baseline.
       previousSnapshot.current = nextSnapshot;
 
-      if (generated.length > 0) {
-        setNotifications((current) => {
-          const updated = [...generated, ...current].slice(
-            0,
-            MAX_HISTORY
-          );
-          saveNotifications(updated);
-          return updated;
-        });
-      }
+      addNotifications(generated);
 
       setError("");
       setLastChecked(new Date());
     } catch (err) {
       console.error("Notification polling failed:", err);
-      setError("Could not refresh notifications. Check the API connection.");
+      setError(
+        "Could not refresh notifications. Check the API connection."
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
-
-  const previousSnapshot = useMemo(
-    () => ({ current: null as Snapshot | null }),
-    []
-  );
+  }, [addNotifications]);
 
   useEffect(() => {
     pollData();
@@ -402,6 +498,7 @@ export default function Notifications() {
           <button onClick={markAllRead} disabled={unreadCount === 0}>
             Mark all read
           </button>
+
           <button
             className="notification-clear"
             onClick={clearHistory}
@@ -439,6 +536,7 @@ export default function Notifications() {
               <div className="notification-content">
                 <div className="notification-item-heading">
                   <h3>{item.title}</h3>
+
                   {!item.read && (
                     <span className="notification-unread-label">
                       Unread
@@ -447,6 +545,7 @@ export default function Notifications() {
                 </div>
 
                 <p>{item.message}</p>
+
                 <time dateTime={item.createdAt}>
                   {formatDate(item.createdAt)}
                 </time>
@@ -466,7 +565,7 @@ export default function Notifications() {
       </section>
 
       <p className="notification-footer">
-        Automatic refresh every 15 seconds while this page is open.
+        Real-time: {realtimeStatus} | Automatic refresh every 15 seconds.
       </p>
     </main>
   );
